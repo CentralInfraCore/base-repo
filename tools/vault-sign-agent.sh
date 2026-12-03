@@ -160,7 +160,8 @@ vault secrets enable transit
 
 # Import private key into Vault via pipe
 echo "[*] Importing private key into Vault..."
-vault transit import transit/keys/$KEY_NAME @<(openssl pkey -in "$KEYFILE" -passin pass:"$KEYPASS" \
+# The passphrase goes to openssl on a file descriptor (printf is a shell builtin): never on a command line.
+vault transit import transit/keys/$KEY_NAME @<(openssl pkey -in "$KEYFILE" -passin fd:3 3< <(printf '%s' "$KEYPASS") \
   | openssl pkcs8 -topk8 -nocrypt -outform der \
   | openssl base64 -A) type=ecdsa-p256
 
