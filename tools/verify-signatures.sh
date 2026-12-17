@@ -92,7 +92,9 @@ manifest_digest_v2() {
     { printf 'cic-tree-manifest/v2\n'
       printf 'object-format: %s\n' "$(git rev-parse --show-object-format 2>/dev/null || echo sha1)"
       printf 'tree: %s\n' "$tree"
-      git ls-tree -r -t "$tree" | LC_ALL=C sort
+      # Explicitly enumerate the complete tree even when this verifier runs
+      # from a nested directory inside the repository.
+      git ls-tree --full-tree -r -t "$tree" | LC_ALL=C sort
     } | openssl dgst -sha256 -binary | openssl base64 -A
 }
 
@@ -143,7 +145,7 @@ manifest_digest_ctx() {
       printf 'committer: %s\n' "$committer"
       printf 'message-sha256: %s\n' "$msg_sha"
       printf 'tree: %s\n' "$tree"
-      git ls-tree -r -t "$tree" | LC_ALL=C sort
+      git ls-tree --full-tree -r -t "$tree" | LC_ALL=C sort
     } | openssl dgst -sha256 -binary | openssl base64 -A
 }
 

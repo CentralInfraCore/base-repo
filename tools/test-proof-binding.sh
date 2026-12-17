@@ -90,16 +90,19 @@ HK
     # A verifier WORKDIR-t a saját helyéből számol -- a fixture-ben kell lennie,
     # különben a hívó repóját ellenőrizné. (Ez pontosan úgy sült ki, ahogy a
     # verifier saját fejléce leírja: némán a rossz repót nézte.)
-    mkdir -p "$r/tools"
-    cp "$VERIFY" "$SRC/lib-vault-sign.sh" "$r/tools/"
+    mkdir -p "$r/tools" "$r/verifier-subdir/tools"
+    cp "$VERIFY" "$SRC/lib-vault-sign.sh" "$SRC/lib-tag-manifest.sh" "$r/tools/"
+    cp "$VERIFY" "$SRC/lib-tag-manifest.sh" "$r/verifier-subdir/tools/"
+    printf 'nested verifier context\n' > "$r/verifier-subdir/context.txt"
     # Alap-commit, hogy legyen mihez képest range-elni. A hook nem fut rá:
     # a --no-verify pont ezt kerüli ki, és a v1-es múltat is ez modellezi.
     printf 'base\n' > "$r/.base"
-    git -C "$r" add .base
+    git -C "$r" add .base verifier-subdir
     git -C "$r" commit -q --no-verify -m "alap (aláíratlan)"
     echo "$r"
 }
 verify() { bash "$1/tools/verify-signatures.sh" --range "$2" 2>&1; }
+verify_nested() { bash "$1/verifier-subdir/tools/verify-signatures.sh" --range "$2" 2>&1; }
 
 echo "1. Valódi hook → valódi commit → valódi verifier"
 A=$(mkrepo A)
@@ -111,6 +114,9 @@ check "  v4 manifestet ír" "1" "$(git -C "$A" log -1 --format=%B | grep -c 'man
 verify "$A" "$C_A~1..$C_A" > "$ENVROOT/v_ok.log"
 check "  a verifier elfogadja (digest egyezik)" "0" "$?"
 check "  GO-t mond" "1" "$(grep -c ': GO ' "$ENVROOT/v_ok.log")"
+verify_nested "$A" "$C_A~1..$C_A" > "$ENVROOT/v_ok_nested.log"
+check "  a nested verifier is elfogadja a v4 commitot" "0" "$?"
+check "  nested környezetben is GO" "1" "$(grep -c ': GO ' "$ENVROOT/v_ok_nested.log")"
 
 echo
 echo "2. Átültetés: A aláírása B másik commitján (#44)"

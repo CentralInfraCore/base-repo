@@ -124,7 +124,9 @@ DIGEST_B64=$( {
     printf 'message-sha256: %s\n' "$MSG_SHA"
     printf 'tree: %s\n' "$TREE_ID"
     # LC_ALL=C: a rendezés ne függjön a futtató locale-jától.
-    git ls-tree -r -t "$TREE_ID" | LC_ALL=C sort
+    # `--full-tree` makes the manifest independent of the hook's current
+    # directory; without it Git can limit a tree-ish listing to a subtree.
+    git ls-tree --full-tree -r -t "$TREE_ID" | LC_ALL=C sort
   } | openssl dgst -sha256 -binary | openssl base64 -A )
 
 # ===== Vault aláírás és tanúsítvány =====

@@ -83,8 +83,13 @@ mkrepo() {
     git -C "$r" init -q
     git -C "$r" config user.email t@t; git -C "$r" config user.name t
     git -C "$r" config commit.gpgsign false
-    mkdir -p "$r/tools"; cp "$SRC/verify-signatures.sh" "$r/tools/"
+    mkdir -p "$r/tools" "$r/verifier-subdir/tools"
+    cp "$SRC/verify-signatures.sh" "$r/tools/"
+    cp "$SRC/verify-signatures.sh" "$r/verifier-subdir/tools/"
+    cp "$SRC/lib-tag-manifest.sh" "$r/tools/"
+    cp "$SRC/lib-tag-manifest.sh" "$r/verifier-subdir/tools/"
     printf 'a\n' > "$r/a.txt"
+    printf 'nested\n' > "$r/verifier-subdir/nested.txt"
     git -C "$r" add -A; git -C "$r" commit -q -m "init" --no-verify
     echo "$r"
 }
@@ -93,12 +98,22 @@ add_signed() {
     git -C "$1" add -A; git -C "$1" commit -q -m "change $2" --no-verify
     sign_head "$1"
 }
+add_signed_v2() {
+    printf '%s\n' "$2" > "$1/f-$2.txt"
+    git -C "$1" add -A; git -C "$1" commit -q -m "change $2" --no-verify
+    sign_head_v2 "$1"
+}
 run() { bash "$1/tools/verify-signatures.sh" "${@:2}" >"$1/out.log" 2>&1; echo $?; }
+run_nested() { bash "$1/verifier-subdir/tools/verify-signatures.sh" "${@:2}" >"$1/nested.out.log" 2>&1; echo $?; }
 
 echo "0. Helyesen aláírt commit átmegy (különben a többi eset semmit nem mond)"
-R=$(mkrepo); BASE=$(git -C "$R" rev-parse HEAD); add_signed "$R" one
+R=$(mkrepo); BASE=$(git -C "$R" rev-parse HEAD); add_signed_v2 "$R" one
 check "exit 0" "0" "$(run "$R" --range "$BASE..HEAD")"
 check_log "  GO" "verify-signatures: GO" "$R/out.log"
+NESTED_RC=$(run_nested "$R" --range "$BASE..HEAD")
+check "nested verifier exit 0" "0" "$NESTED_RC"
+[[ "$NESTED_RC" == 0 ]] || cat "$R/nested.out.log"
+check_log "  nested verifier GO" "verify-signatures: GO" "$R/nested.out.log"
 rm -rf "$R"
 
 echo

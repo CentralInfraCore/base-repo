@@ -38,7 +38,9 @@ mkenv() {
     git -C "$r/repo" config user.email t@t
     git -C "$r/repo" config user.name t
     echo "tartalom" > "$r/repo/f.txt"
-    git -C "$r/repo" add f.txt
+    mkdir -p "$r/repo/nested"
+    echo "nested content" > "$r/repo/nested/file.txt"
+    git -C "$r/repo" add f.txt nested/file.txt
     printf '%s' "$TOKEN" > "$r/vault/sign-token"
     printf 'FAKE-CA\n'  > "$r/vault/server.crt"
     printf '# Teszt commit\n' > "$r/msg.txt"
@@ -85,9 +87,9 @@ FAKE
     echo "$r"
 }
 
-run() {
-    local r="$1"; shift
-    ( cd "$r/repo" && env PATH="$r/bin:$PATH" \
+run_from() {
+    local r="$1" cwd="$2"; shift 2
+    ( cd "$cwd" && env PATH="$r/bin:$PATH" \
         FAKE_CURL_ARGV="$r/argv.txt" FAKE_CURL_CFG="$r/cfg.txt" \
         FAKE_KEYS="$r/keys" \
         CIC_VAULT_TOKEN_FILE="$r/vault/sign-token" \
@@ -96,6 +98,7 @@ run() {
         "$@" bash "$HOOK" "$r/msg.txt" >"$r/out.log" 2>&1 )
     echo $?
 }
+run() { local r="$1"; shift; run_from "$r" "$r/repo" "$@"; }
 signed() { grep -qF 'signing-metadata' "$1/msg.txt" && echo yes || echo no; }
 
 echo "0. Ép környezet → aláír"
@@ -103,6 +106,19 @@ R=$(mkenv)
 check "exit 0" "0" "$(run "$R")"
 check "  a metaadat blokk odakerült" "yes" "$(signed "$R")"
 check "  az aláírás a Vault válaszából jön" "1" "$(grep -c '^signature = vault:v1:' "$R/msg.txt")"
+rm -rf "$R"
+
+echo
+echo "A v4 signer azonos teljes fát ír alá repository-gyökérből és alkönyvtárból"
+R=$(mkenv)
+cp "$R/msg.txt" "$R/msg.original"
+check "root signer exit 0" "0" "$(run "$R")"
+D_ROOT=$(grep -oP '^digest = \K\S+' "$R/msg.txt" | head -1)
+cp "$R/msg.original" "$R/msg.txt"
+check "nested signer exit 0" "0" "$(run_from "$R" "$R/repo/nested")"
+D_NESTED=$(grep -oP '^digest = \K\S+' "$R/msg.txt" | head -1)
+check "nested és root digest azonos" yes \
+    "$([[ -n "$D_ROOT" && "$D_ROOT" == "$D_NESTED" ]] && echo yes || echo no)"
 rm -rf "$R"
 
 echo
