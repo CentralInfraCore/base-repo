@@ -187,7 +187,7 @@ if [[ -n "$CIC_DIR" ]]; then
     cert_key="${cert_key%.*}"
     echo "[*]   Loading: $cert_file -> KV key: $cert_key"
     cat "$cert_file" | vault kv put -mount=$KEY_NAME "$cert_key" bar=-
-  done < <(find "$CIC_DIR" -maxdepth 2 -name "*.pem" ! -path "*/out/*" -print0)
+  done < <(find "$CIC_DIR" -maxdepth 2 -name "*.pem" ! -path "*/out/*" ! -path "*/archive/*" -print0)
 fi
 
 # Load individually specified CIC certificates
