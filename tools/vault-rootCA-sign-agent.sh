@@ -23,12 +23,15 @@ ROOT_CA_FILE=""
 KEY_NAME="cic-my-sign-key"
 CIC_DIR=""
 CIC_CERTS=()
+CHAIN_FILE=""
 
 show_help() {
   echo "Usage: $0 [OPTIONS]"
   echo "  -k, --keyfile <file>      Encrypted private key file"
   echo "  -c, --crtfile <file>      Public certificate file (crt format)"
   echo "  --root-ca-file <file>     Public Root CA certificate file (crt format)"
+  echo "      --chain-file <file>   Full chain PEM (leaf, issuing CA, root); stored as KV key 'chain'."
+  echo "                            KV key 'crt' stays the leaf certificate only (short form, read by the commit hook)."
   echo "  -n, --name <key-name>     Vault key name (default: cic-my-sign-key)"
   echo "  --cic-dir <dir>           Load all CA PEM files from EEC directory tree"
   echo "                            (skips out/, .key, .csr files)"
@@ -51,6 +54,10 @@ while [[ $# -gt 0 ]]; do
       ;;
     --root-ca-file)
       ROOT_CA_FILE="$2"
+      shift 2
+      ;;
+    --chain-file)
+      CHAIN_FILE="$2"
       shift 2
       ;;
     -n|--name)
@@ -108,6 +115,23 @@ mkdir -p $XDG_RUNTIME_DIR/vault_CA
 if [[ -z "$KEYFILE" || -z "$CRTFILE" || -z "$ROOT_CA_FILE" ]]; then
   echo "[!] Key file, certificate file, and Root CA file must all be specified."
   show_help
+fi
+
+# Full chain PEM (optional): check it before anything is started or any password is asked.
+# It must start with the leaf given by --crtfile and verify up to --root-ca-file.
+if [[ -n "$CHAIN_FILE" ]]; then
+  if [[ ! -s "$CHAIN_FILE" ]]; then
+    echo "[!] --chain-file '$CHAIN_FILE' is missing or empty."
+    exit 1
+  fi
+  if [[ "$(openssl x509 -in "$CHAIN_FILE" -outform DER 2>/dev/null | sha256sum)" != "$(openssl x509 -in "$CRTFILE" -outform DER 2>/dev/null | sha256sum)" ]]; then
+    echo "[!] The first certificate of --chain-file is not the --crtfile leaf."
+    exit 1
+  fi
+  if ! openssl verify -CAfile "$ROOT_CA_FILE" -untrusted "$CHAIN_FILE" "$CRTFILE" >/dev/null 2>&1; then
+    echo "[!] --chain-file does not verify from the leaf up to --root-ca-file."
+    exit 1
+  fi
 fi
 
 read -s -p "Enter private key password (hidden input): " KEYPASS
@@ -182,6 +206,11 @@ cat "$CRTFILE" | vault kv put -mount=$KEY_NAME crt bar=-
 
 echo "[*] Storing Root CA certificate in Vault..."
 cat "$ROOT_CA_FILE" | vault kv put -mount=$KEY_NAME CICRootCA bar=-
+
+if [[ -n "$CHAIN_FILE" ]]; then
+  echo "[*] Storing full certificate chain in Vault..."
+  cat "$CHAIN_FILE" | vault kv put -mount=$KEY_NAME chain bar=-
+fi
 
 # Load CIC CA certificates from directory
 if [[ -n "$CIC_DIR" ]]; then
